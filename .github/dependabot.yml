@@ -7,9 +7,21 @@ version: 2
 updates:
 - package-ecosystem: github-actions
   directory: "/"
+  # 本家のワークフローは本家で更新されるため、docker-usuyukey-master.yml 以外を除外する
+  exclude-paths:
+    - ".github/workflows/[!d]*"
+    - ".github/workflows/d[!o]*"
+    - ".github/workflows/docker.yml"
+    - ".github/workflows/docker-develop.yml"
+    - ".github/workflows/dockle.yml"
   schedule:
-    interval: daily
-  open-pull-requests-limit: 0
+    interval: monthly
+    timezone: Asia/Tokyo
+  groups:
+    github-actions:
+      applies-to: version-updates
+      patterns:
+        - "*"
 
 # Add only the root, not each workspace item
 # https://github.com/dependabot/dependabot-core/issues/4993#issuecomment-1289133027
