@@ -6,6 +6,10 @@ on:
       - usuyukey-master@v13
   workflow_dispatch:
 
+# 連続でマージした時に、古いコミットのイメージがlatestを上書きしないよう1つずつ実行する
+concurrency:
+  group: deploy-production
+
 env:
   REGISTRY_IMAGE: ghcr.io/${{ github.repository }}
 
@@ -59,10 +63,39 @@ jobs:
           provenance: false
           sbom: false
 
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    needs: [build]
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      id-token: write # TailscaleのOIDC認証に使う
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci-usuyukey
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key)
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # 実行する処理はサーバーのauthorized_keysで infra/prod/deploy.sh に固定している
+          ssh -T -i ~/.ssh/deploy_key \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=10 -o ConnectionAttempts=6 -o ServerAliveInterval=30 \
+            root@192.168.37.111
+
   notify:
     name: Send Notification
     runs-on: ubuntu-latest
-    needs: [build]
+    needs: [build, deploy]
     if: always()
     permissions:
       contents: read
@@ -71,18 +104,19 @@ jobs:
         uses: sarisia/actions-status-discord@v1
         with:
           webhook: ${{ secrets.NOTIFY_DISCORD_WEBHOOK }}
-          title: "🐳 Docker Build Notification (usuyukey-master@v13)"
+          title: "🐳 Build & Deploy Notification (usuyukey-master@v13)"
           description: |
             **Event**: ${{ github.event_name }}
             **Branch**: ${{ github.ref_name }}
             **Author**: ${{ github.actor }}
             **Status**: ${{ needs.build.result == 'success' && '✅ Docker image built and pushed successfully!' || '❌ Docker build failed' }}
+            **Deploy**: ${{ needs.deploy.result == 'success' && '✅ Deployed to production' || needs.deploy.result == 'skipped' && '⏭️ Skipped' || '❌ Deploy failed' }}
 
             **Registry**: ghcr.io
             **Image**: ${{ github.repository }}
             **Platform**: linux/amd64
             **Tags**: latest, usuyukey-master@v13
-          color: ${{ needs.build.result == 'success' && '3066993' || '15158332' }}
+          color: ${{ needs.deploy.result == 'success' && '3066993' || '15158332' }}
           url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           username: "GitHub Actions"
           avatar_url: "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png"
