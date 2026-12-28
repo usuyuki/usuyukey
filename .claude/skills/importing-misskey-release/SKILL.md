@@ -1,6 +1,6 @@
 ---
 name: importing-misskey-release
-description: Use when importing the latest Misskey (misskey-dev/misskey) release into usuyukey. Checks the release notes for work other than merging code, opens and merges the PR from misskey-dev:master into misskey-dev-master, then the PR from misskey-dev-master into usuyukey-master@v13, waits for the Docker image CI and reports. Triggers on "最新リリースを取り込んで", "Misskey のアップデートを反映", "2026.12.0 を取り込む", "upstream を取り込む", "import misskey release".
+description: Use when importing the latest Misskey (misskey-dev/misskey) release into usuyukey. Checks the release notes for work other than merging code, opens and merges the PR from misskey-dev:master into misskey-dev-master, then the PR from misskey-dev-master into usuyukey-master@v13, waits for the Docker image CI and the production deploy, and reports. Triggers on "最新リリースを取り込んで", "Misskey のアップデートを反映", "2026.12.0 を取り込む", "upstream を取り込む", "import misskey release".
 ---
 
 # importing-misskey-release
@@ -12,7 +12,7 @@ misskey-dev/misskey の最新リリースを usuyukey (usuyuki/usuyukey) に取�
 | --- | --- |
 | `misskey-dev:master` | 本家のリリース |
 | `misskey-dev-master` | 本家 master の写し。usuyukey 独自の変更は入れない |
-| `usuyukey-master@v13` | usuyukey の本番。push で [docker-usuyukey-master.yml](../../../.github/workflows/docker-usuyukey-master.yml) が image を作る |
+| `usuyukey-master@v13` | usuyukey の本番。push で [docker-usuyukey-master.yml](../../../.github/workflows/docker-usuyukey-master.yml) が image を作り、本番に自動デプロイする ([DEPLOY.md](../../../DEPLOY.md)) |
 
 このスキルの呼び出しを、手順 2・3 の PR 作成とマージの許可とみなす。
 ただしコンフリクトや CI の失敗が出たら、そこで止めてユーザーに状況を伝える。
@@ -52,7 +52,8 @@ gh api 'repos/misskey-dev/misskey/compare/<前>...<最新>' -q '.files[].filenam
 ```
 
 該当したファイルは `gh api 'repos/misskey-dev/misskey/compare/<前>...<最新>' -q '.files[] | select(.filename=="<ファイル>") | .patch'` で中身を見る。
-結果は「必要な作業」の一覧として控え、手順 4 でユーザーに出す。ここでは作業せず、マージに進む。
+結果は「必要な作業」の一覧として控える。
+手順 3 でマージすると本番に自動デプロイされ、migration も実行される。必要な作業があるときは手順 2 まで進め、**手順 3 の前に一覧をユーザーに出し、作業が済んだと返事をもらってから**マージする。なければそのまま進む。
 
 ## 2. 本家 master を misskey-dev-master に取り込む
 
@@ -80,9 +81,9 @@ gh pr merge <番号> -R usuyuki/usuyukey --merge
 - `usuyukey-master@v13` には usuyukey 独自の変更があるため、コンフリクトしたらマージせず、競合しているファイルを示してユーザーに解消方法を相談する
 - `mergeable` が `UNKNOWN` のときは数秒おいて取り直す
 
-## 4. image のビルドを待って報告する
+## 4. image のビルドと本番へのデプロイを待って報告する
 
-マージで `usuyukey-master@v13` に push され、`Publish Docker image (usuyukey-master@v13)` が動く。
+マージで `usuyukey-master@v13` に push され、`Publish Docker image (usuyukey-master@v13)` が image のビルドと本番へのデプロイを行う。
 マージコミットの SHA に対応する run を探し、完了まで待つ。
 
 ```bash
@@ -95,6 +96,6 @@ gh run watch <databaseId> -R usuyuki/usuyukey --exit-status
 
 完了したら次をまとめてユーザーに伝える。
 
-1. image のビルド結果 (成功・失敗と run の URL)。成功なら `ghcr.io/usuyuki/usuyukey:latest` が更新された
+1. image のビルドとデプロイの結果 (成功・失敗と run の URL)。migration はコンテナの起動時に動き、その失敗は run に出ないため、usuyukey を開いて動作を確かめるようユーザーに伝える
 2. 手順 2・3 の PR の URL
-3. 手順 1 で見つけた、コードのマージ以外に必要な作業 (表にする。なければ「なし」と書く)
+3. 手順 1 で見つけた、コードのマージ以外に必要な作業と、その対応状況 (表にする。なければ「なし」と書く)
